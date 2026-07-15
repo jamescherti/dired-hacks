@@ -7,7 +7,7 @@
 ;; Keywords: files
 ;; Version: 0.0.2
 ;; Created: 14th February 2014
-;; Package-Requires: ((dash "2.10.0") (dired-hacks-utils "0.0.1") (f "0.17.0") (cl-lib "0.3") (emacs "24"))
+;; Package-Requires: ((dash "2.10.0") (dired-hacks-utils "0.0.1") (f "0.17.0") (cl-lib "0.5") (emacs "24.1"))
 ;; URL: https://github.com/Fuco1/dired-hacks
 
 ;; This program is free software; you can redistribute it and/or modify
@@ -25,15 +25,15 @@
 
 ;;; Commentary:
 
-;; Adds much-lacking filtering facilities to dired.
+;; Adds much-lacking filtering facilities to `dired'.
 
 ;;  Introduction
 ;;  ------------
 
-;; The filtering system is designed after ibuffer: every dired
+;; The filtering system is designed after ibuffer: every `dired'
 ;; buffer has associated "filter stack" where user can push
 ;; filters (predicates).  These filters are by default
-;; logically "anded", meaning, only the files satsifying all the
+;; logically "anded", meaning, only the files satisfying all the
 ;; predicates are shown.
 
 ;; Some filters take additional input from the user such as part of
@@ -121,7 +121,7 @@
 
 ;; Specifically, `dired-filter-by-omit' removes the files that would
 ;; be removed by `dired-omit-mode', so you should not need to use
-;; both---in fact it is discouraged, as it would make the read-in
+;; both. In fact it is discouraged, as it would make the read-in
 ;; slower.
 
 ;; When called with negative prefix argument, some filters can read
@@ -174,7 +174,7 @@
 ;;  Filter groups
 ;;  -------------
 
-;; Furthermore, instead of only filtering the dired buffer by
+;; Furthermore, instead of only filtering the `dired' buffer by
 ;; removing lines you are not interested in, you can also group
 ;; lines together by filters.  That is, lines (files,
 ;; directories...) satisfying a filter will be moved together under
@@ -216,7 +216,7 @@
 ;;  Other features
 ;;  --------------
 
-;; You can clone the currently visible dired buffer by calling
+;; You can clone the currently visible `dired' buffer by calling
 ;; `dired-filter-clone-filtered-buffer'.
 
 ;; See https://github.com/Fuco1/dired-hacks for the entire collection.
@@ -231,8 +231,14 @@
 (require 'cl-lib)
 (require 'f)
 
+(declare-function dired-subtree--is-expanded-p "dired-subtree")
+(declare-function dired-details-activate "dired-details")
+(declare-function dired-details-delete-overlays "dired-details")
+
 ;; silence the compiler warning
 (defvar dired-filter-mode nil)
+(defvar dired-filter-group-mode nil)
+(defvar minibuffer-completing-symbol)
 
 (defvar dired-filter-marker-char ?\x3FF
   "Temporary marker used by Dired-Filter.")
@@ -256,8 +262,8 @@ Entries are of type (name desc body)")
   "A dired filter type."
   :tag "Filter"
   :type '(choice (cons :tag "Filter expression"
-                   (symbol :tag "Filter")
-                   (sexp :tag "Qualifier"))
+                       (symbol :tag "Filter")
+                       (sexp :tag "Qualifier"))
                  (cons :tag "Logical OR of filters" (const or) (repeat dired-filter))
                  (list :tag "Logical negation of a filter" (const not) dired-filter)
                  (string :tag "Saved filter stack")))
@@ -266,8 +272,8 @@ Entries are of type (name desc body)")
   "A named dired filter."
   :tag "Named filter"
   :type '(cons
-           (string :tag "Filter name")
-           (repeat :tag "Filter stack" dired-filter)))
+            (string :tag "Filter name")
+            (repeat :tag "Filter stack" dired-filter)))
 
 (define-widget 'dired-filter-drawer 'lazy
   "A named dired filter drawer."
@@ -280,7 +286,7 @@ Entries are of type (name desc body)")
   "Filter stack.
 
 You can customize this variable to change what filters are active
-when new dired buffer is created.
+when new `dired' buffer is created.
 
 The stack is a list of conses where car is the symbol
 representing the filter (it's the part of `dired-filter-by-...')
@@ -341,18 +347,18 @@ as well."
   :group 'dired-filter)
 
 (defcustom dired-filter-revert 'ask
-  "Should we revert the dired buffer when applying new filter?
+  "Should we revert the `dired' buffer when applying new filter?
 
-The value 'never means never revert the buffer and add the filter
+The value \\='never means never revert the buffer and add the filter
 without refreshing the content.  This might provide incorrect
 results if some previously filtered file should not be filtered
 after the change.
 
-The value 'always always reverts the buffer.
+The value \\='always always reverts the buffer.
 
-The value 'ask will ask if we should revert if the revert
+The value \\='ask will ask if we should revert if the revert
 function is non-standard, that is, not `dired-revert'.  This
-means the dired buffer might come from `find-dired' or similar
+means the `dired' buffer might come from `find-dired' or similar
 operation and the reverting might be costly."
   :type '(radio
           (const :tag "Never revert automatically." never)
@@ -402,9 +408,13 @@ It is a list of lists of the form
 See `imenu-generic-expression' for more information.")
 
 (defun dired-filter-add-group-imenu-generic-expression ()
+  "Add `dired-filter-group-imenu-generic-expression' to `imenu-generic-expression'."
   (add-to-list 'imenu-generic-expression dired-filter-group-imenu-generic-expression))
 
 (defun dired-filter-remove-group-imenu-generic-expression ()
+  "Remove `imenu' generic expression from `imenu-generic-expression'.
+This function removes `dired-filter-group-imenu-generic-expression' from
+`imenu-generic-expression'."
   (setq imenu-generic-expression (delete dired-filter-group-imenu-generic-expression imenu-generic-expression)))
 
 
@@ -605,7 +615,7 @@ STACK is a filter stack with the format of `dired-filter-stack'."
            ((eq dired-filter-revert 'never) nil)
            ((eq dired-filter-revert 'always) t)
            ((eq dired-filter-revert 'ask)
-            (not (y-or-n-p "It appears the revert function for this dired buffer is non-standard.  Reverting might take a long time.
+            (not (y-or-n-p "It appears the revert function for this `dired' buffer is non-standard.  Reverting might take a long time.
 Do you want to apply the filters without reverting (this might provide incorrect results in some situations)?"))))
           (revert-buffer)
         (dired-filter--apply)))
@@ -781,7 +791,7 @@ by default."
                        (dired-filter-group-backward-drawer 1)
                        (get-text-property (point) 'dired-filter-group-header))))
           (puthash group (cons file (gethash group groups nil)) groups)))
-      (maphash (lambda (k v) (puthash k (nreverse (gethash k groups nil)) groups)) groups)
+      (maphash (lambda (k _v) (puthash k (nreverse (gethash k groups nil)) groups)) groups)
       groups)))
 
 (defvar dired-filter--expanded-dirs nil
@@ -891,7 +901,7 @@ not be marked, that is, reverse the logical meaning of the filter."
 Files matched by the predicate are kept in the listing.
 
 For filters where the reverse behaviour makes more sense as
-default, you can set the `:remove' argument to `t' to flip the
+default, you can set the `:remove' argument to t to flip the
 truth value by default.  Do not flip the value in the predicate
 itself!
 
@@ -941,7 +951,7 @@ argument from user.
                            "\n\nThis function only marks the matched files and does not filter the buffer view.
 
 If prefix argument \\[universal-argument] is used, unmark the
-matched files instead (including any perviously marked files).
+matched files instead (including any previously marked files).
 
 If prefix argument \\[universal-argument] \\[universal-argument] is used, mark the files that would normally
 not be marked, that is, reverse the logical meaning of the
@@ -1017,7 +1027,7 @@ letter, otherwise it is case-sensitive."
 With negative prefix argument, you can specify multiple
 extensions.  If you want to filter by many extensions (that is,
 match files with any of the specified extensions), this is much
-prefered as the regexp will be optimized to match any of the
+preferred as the regexp will be optimized to match any of the
 extensions and thus much faster than matching each extension
 separately in turn and ORing the filters together."
   (:description "extension"
@@ -1094,7 +1104,7 @@ The ignored files are computed according to the results of
 (dired-filter-define predicate
     "Toggle current view to files for which QUALIFIER returns non-nil.
 
-QUALIFIER is a lisp sexp that can refer to the following variables:
+QUALIFIER is a Lisp sexp that can refer to the following variables:
 
     `name'   [string]  name of item
     `isdir'  [boolean] true if is a directory
@@ -1104,18 +1114,21 @@ QUALIFIER is a lisp sexp that can refer to the following variables:
     `uid'    [integer] owner
     `gid'    [integer] group
     `atime'  [list]    access time as a list of integers (HIGH LOW USEC PSEC)
-    `mtime'  [list]    modification time as a list of integers (HIGH LOW USEC PSEC)
+    `mtime'  [list]    modification time as a list of integers
+                       (HIGH LOW USEC PSEC)
     `ctime'  [list]    change time as a list of integers (HIGH LOW USEC PSEC)
     `size'   [integer] file size in bytes
     `modes'  [string]  file permission bits, e.g. \"-rw-r--r--\"
-    `gidchg' [boolean] true if the file's gid would change if file were deleted and recreated
+    `gidchg' [boolean] true if the file's gid would change if file were
+                       deleted and recreated
     `inode'  [integer] the inode of the file
     `devnum' [integer] filesystem device number
 
 Examples:
   Mark zero-length files: `(equal 0 size)'
   Find files ending with \"elc\": `(s-ends-with? \"elc\" name)'
-  Find files modified before the 01/02/2014: `(time-less-p mtime (date-to-time \"2014-02-01 00:00:00\"))'"
+  Find files modified before the 01/02/2014:
+`(time-less-p mtime (date-to-time \"2014-02-01 00:00:00\"))'"
   (:description "predicate"
    :qualifier-description (format "%s" qualifier)
    :reader (let ((minibuffer-completing-symbol t))
@@ -1245,7 +1258,8 @@ push all its constituents back on the stack."
 
 ;;;###autoload
 (defun dired-filter-pop (&optional arg)
-  "Remove the top filter in this buffer."
+  "Remove the top filter in this buffer.
+If ARG is provided and greater than 0, pop that many filters."
   (interactive "p")
   (while (and (> arg 0)
               dired-filter-stack)
@@ -1274,6 +1288,7 @@ push all its constituents back on the stack."
 
 ;; filter groups
 (defun dired-filter--maybe-save-stuff ()
+  "Save the `dired-filter-saved-filters' state using customize."
   (when dired-filter-save-with-custom
     (if (not (fboundp 'customize-save-variable))
         (message "Not saved permanently: Customize not available")
@@ -1282,7 +1297,7 @@ push all its constituents back on the stack."
 
 ;;;###autoload
 (defun dired-filter-save-filters (name filters)
-  "Save the the FILTERS in this dired buffer under a NAME for later use."
+  "Save the the FILTERS in this `dired' buffer under a NAME for later use."
   (interactive
    (if (not dired-filter-stack)
        (error "No filters currently in effect")
@@ -1295,8 +1310,8 @@ push all its constituents back on the stack."
     (push (cons name filters) dired-filter-saved-filters))
   (dired-filter--maybe-save-stuff))
 
-(defun dired-filters--read-saved-filter-name (prompt)
-  "Read saved filter name."
+(defun dired-filter--read-saved-filter-name (prompt)
+  "Read saved filter name using PROMPT."
   (list
    (if (not dired-filter-saved-filters)
        (error "No saved filters")
@@ -1307,15 +1322,16 @@ push all its constituents back on the stack."
 ;;;###autoload
 (defun dired-filter-delete-saved-filters (name)
   "Delete saved filters with NAME from `dired-filter-saved-filters'."
-  (interactive (dired-filters--read-saved-filter-name "Delete"))
+  (interactive (dired-filter--read-saved-filter-name "Delete"))
   (setq dired-filter-saved-filters
         (--remove (equal name (car it)) dired-filter-saved-filters))
   (dired-filter--maybe-save-stuff))
 
 ;;;###autoload
 (defun dired-filter-load-saved-filters (name)
-  "Set this buffer's filters to filters with NAME from `dired-filter-saved-filters'."
-  (interactive (dired-filters--read-saved-filter-name "Load"))
+  "Set this buffer's filters to filters with NAME.
+The filters are taken from `dired-filter-saved-filters'."
+  (interactive (dired-filter--read-saved-filter-name "Load"))
   (--when-let (assoc name dired-filter-saved-filters)
     (setq dired-filter-stack (list it))
     (unless dired-filter-mode
@@ -1324,8 +1340,9 @@ push all its constituents back on the stack."
 
 ;;;###autoload
 (defun dired-filter-add-saved-filters (name)
-  "Add to this buffer's filters filters with NAME from `dired-filter-saved-filters'."
-  (interactive (dired-filters--read-saved-filter-name "Add"))
+  "Add to this buffer's filters the filters with NAME.
+The filters are taken from `dired-filter-saved-filters'."
+  (interactive (dired-filter--read-saved-filter-name "Add"))
   (--when-let (assoc name dired-filter-saved-filters)
     (push it dired-filter-stack)
     (unless dired-filter-mode
@@ -1335,7 +1352,7 @@ push all its constituents back on the stack."
 
 ;; dired filter groups
 (defun dired-filter-group-load-group (name)
-  "Load a filter group from `dired-filter-group-saved-groups'."
+  "Load a filter group NAME from `dired-filter-group-saved-groups'."
   (interactive (list
                 (if (not dired-filter-group-saved-groups)
                     (error "No saved filter groups")
@@ -1362,11 +1379,12 @@ push all its constituents back on the stack."
 
 ;; other interactive functions
 (defun dired-filter-clone-filtered-buffer (&optional name)
-  "Clone the currently filtered view of the dired buffer.
+  "Clone the currently filtered view of the Dired buffer.
 
-A new dired buffer with just the visible files is created, with
+A new Dired buffer with just the visible files is created, with
 default filters.
 
+Optional argument NAME specifies the name of the new buffer.
 If the prefix argument is non-nil, you will be prompted for a
 name, otherwise a disambiguation cookie <number> is appended
 after the current buffer's name."
@@ -1380,7 +1398,7 @@ after the current buffer's name."
 
 The marking logic regarding prefix arguments is exactly the same
 as that of `dired-filter-mark-by-name'."
-  (interactive (dired-filters--read-saved-filter-name "Load"))
+  (interactive (dired-filter--read-saved-filter-name "Load"))
   (--when-let (assoc filter dired-filter-saved-filters)
     (dired-filter--mark it)))
 
